@@ -144,3 +144,65 @@ variable "hsts" {
     error_message = "hsts.preload needs include_subdomains = true and max_age = 31536000 (one year)."
   }
 }
+
+variable "cache_rules" {
+  description = "Cache rules, in order: each makes matching requests eligible for Cloudflare's cache. edge_ttl is seconds at Cloudflare, ignoring the site's cache-control header; leave it out to follow the header instead. browser_ttl works the same way for visitors' browsers. Empty (the default) creates no cache ruleset."
+  type = list(object({
+    description = string
+    expression  = string
+    edge_ttl    = optional(number)
+    browser_ttl = optional(number)
+  }))
+  default = []
+
+  # A zero or fractional TTL would only fail at apply time. The plan's own minimum (2 hours on
+  # Free, 1 hour on Pro, per Cloudflare's docs) isn't checked: the module can't know the plan.
+  validation {
+    condition = alltrue([
+      for r in var.cache_rules : alltrue([
+        for ttl in [r.edge_ttl, r.browser_ttl] : ttl == null ? true : (ttl >= 1 && floor(ttl) == ttl)
+      ])
+    ])
+    error_message = "Each cache rule's edge_ttl and browser_ttl must be a whole number of seconds, 1 or more, or left out."
+  }
+}
+
+variable "rate_limit_rules" {
+  description = "Rate-limiting rules, counted per visitor IP. When one IP sends more than requests_per_period matching requests in period seconds, action applies for mitigation_timeout seconds. The defaults (10 and 10) are the only values the Free plan allows, and Free allows one rule. Empty (the default) creates no rate-limit ruleset."
+  type = list(object({
+    description         = string
+    expression          = string
+    requests_per_period = number
+    period              = optional(number, 10)
+    mitigation_timeout  = optional(number, 10)
+    action              = optional(string, "block")
+  }))
+  default = []
+
+  validation {
+    condition     = alltrue([for r in var.rate_limit_rules : r.requests_per_period >= 1 && floor(r.requests_per_period) == r.requests_per_period])
+    error_message = "Each rate-limit rule's requests_per_period must be a whole number, 1 or more."
+  }
+
+  # The API accepts only these periods; which ones a zone may use depends on its plan.
+  validation {
+    condition     = alltrue([for r in var.rate_limit_rules : contains([10, 60, 120, 300, 600, 3600], r.period)])
+    error_message = "Each rate-limit rule's period must be one of 10, 60, 120, 300, 600 or 3600 seconds (Free allows only 10)."
+  }
+
+  validation {
+    condition     = alltrue([for r in var.rate_limit_rules : contains(["block", "managed_challenge", "js_challenge", "challenge", "log"], r.action)])
+    error_message = "Each rate-limit rule's action must be block, managed_challenge, js_challenge, challenge or log."
+  }
+
+  # 0 means "act only while over the limit" (throttling). Cloudflare requires it for the
+  # challenge actions below Enterprise, so a challenge with a timeout would fail at apply.
+  validation {
+    condition = alltrue([
+      for r in var.rate_limit_rules :
+      contains([0, 10, 15, 20, 30, 40, 45, 60, 90, 120, 180, 240, 300, 480, 600, 900, 1200, 1800, 2400, 3600, 65535, 86400], r.mitigation_timeout)
+      && (contains(["block", "log"], r.action) || r.mitigation_timeout == 0)
+    ])
+    error_message = "Each rate-limit rule's mitigation_timeout must be one of Cloudflare's values (10, 60, 600, 3600 and others; Free allows only 10), and 0 for a challenge action."
+  }
+}

@@ -37,6 +37,22 @@ module "my_business" {
       content = "\"other-service=replace-with-your-token\""
     }
   }
+
+  # Optional. Lets Cloudflare's edge answer the shop's product pages for two hours (the
+  # shortest override the Free plan allows) instead of asking the site every time.
+  cache_rules = [{
+    description = "Product pages, two hours"
+    expression  = "(http.request.method eq \"GET\" and starts_with(http.request.uri.path, \"/products/\"))"
+    edge_ttl    = 7200
+  }]
+
+  # Optional. One IP sending more than 30 requests in 10 seconds to the order endpoints is
+  # blocked for 10 seconds: far above a real customer, far below a script.
+  rate_limit_rules = [{
+    description         = "Order endpoints"
+    expression          = "(starts_with(http.request.uri.path, \"/api/\"))"
+    requests_per_period = 30
+  }]
 }
 
 output "record_names" {

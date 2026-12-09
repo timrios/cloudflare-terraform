@@ -503,3 +503,20 @@ Added the first time each comes up.
 **Corrections and things worth remembering:**
 - The first plan was to reject a `max_age` under 6 months. That contradicts the advice to start small and grow, so the check is only "0 to one year"; the cautious part is the default.
 - Browsers cache HSTS, so a wrong setting can't be undone quickly: `include_subdomains` breaks any subdomain that only works over http, for as long as `max_age`.
+
+## Step 19 — Optional cache and rate-limit rules
+
+**What we did:** Added two optional inputs, `cache_rules` and `rate_limit_rules`, each a list that builds one `cloudflare_ruleset`, for a client's ordering site. Both are empty by default. Eight tests: nothing is created by default, what each rule builds, and five bad inputs refused.
+
+**The idea:**
+- A **ruleset** is Cloudflare's container for rules that run at one point in handling a request, called a **phase**. Redirects run in `http_request_dynamic_redirect`, cache settings in `http_request_cache_settings`, rate limits in `http_ratelimit`. A zone has one ruleset per phase, so each phase gets one resource holding a list of rules, the same pattern as the redirect.
+- **`count` as an on/off switch.** `count = length(var.cache_rules) > 0 ? 1 : 0` creates zero or one ruleset. The resource's address then gains an index (`cloudflare_ruleset.cache[0]`), which is why the tests write `[0]`. Empty by default means a module bump plans no changes for domains that don't use it, so it's a minor version (`v0.4.0`), not a breaking one.
+- **A `for` expression builds the list of rules** from the input, one rule per entry, so the caller writes only what differs (description, expression, numbers) and the module fills in the fixed parts.
+- **Both sides of a conditional must have the same type.** Writing `r.edge_ttl == null ? { mode = "respect_origin" } : { mode = "override_origin", default = r.edge_ttl }` fails, because the two objects have different fields. Instead the object always has both fields, and only the values are conditional (`default` is `null` when the site's own header decides).
+- **A cache rule** makes a request eligible for Cloudflare's cache (pages aren't cached by default, only files like images) and can override how long it's kept (`edge_ttl`). **A rate limit** counts requests per visitor IP over a period and blocks above a threshold. The API also requires the data centre (`cf.colo.id`) in what's counted, because Cloudflare counts per data centre; the dashboard adds it silently.
+
+**Corrections and things worth remembering:**
+- Validate what the **API** accepts, not what one **plan** allows. The module can't know a zone's plan, so it allows any period Cloudflare offers; the Free plan's limits (one rule, 10-second period and timeout) are the defaults and are written in the description.
+- Read the plan limits before writing a rule. The client's launch notes asked for pages cached for one minute, but Cloudflare's docs give 2 hours as the shortest edge override on Free (1 hour on Pro). The client launches with the rate limit only. The site's own cache header couldn't stand in: it says 2 seconds, with a 30-day stale window.
+- Challenge actions (`managed_challenge` and the others) need `mitigation_timeout = 0` below Enterprise; a check catches it at plan time instead of at apply.
+- The token needs two more permissions for these rules: Cache Rules: Edit and Zone WAF: Edit. A domain that doesn't use the rules doesn't need them.

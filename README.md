@@ -32,6 +32,7 @@ I also built this to learn Terraform properly. I wrote it one piece at a time an
 | Email policy | A DMARC record | `dmarc_policy`, `dmarc_report_email` |
 | Website | Proxied `www` and apex records, and a 301 redirect from `www` to the bare domain | none |
 | Security | Always Use HTTPS, minimum TLS version, HSTS (on by default: 6 months, no subdomains, no preload) | `min_tls_version`, `hsts` |
+| Traffic (optional, off by default) | Cache rules that let Cloudflare's edge answer chosen pages, and rate-limiting rules that block one IP sending too many requests to chosen paths | `cache_rules`, `rate_limit_rules` |
 | Anything else | Verification proofs, a mail-sending service's CNAMEs, extra MX records, CAA (which certificate authorities may issue certificates) | `extra_records` |
 
 Every input has a `description` and a `validation` block, so a typo fails at `plan` with a clear message instead of at `apply` with an API error.
@@ -40,7 +41,7 @@ Every input has a `description` and a `validation` block, so a typo fails at `pl
 
 ```
 modules/business-domain/   the reusable module
-modules/business-domain/tests/   21 unit tests (terraform test, fake provider)
+modules/business-domain/tests/   39 unit tests (terraform test, fake provider)
 examples/basic/            a fictional business (example.com) showing every input
 tf, new-domain, records    helper scripts for running the module on several domains (see below)
 tests/scripts.sh           tests for the helper scripts
@@ -59,7 +60,8 @@ The module contains nothing specific to one business. Anything particular to a d
 - **`extra_records` is keyed by a label I choose, not the record name.** Several DNS records share a name (three TXT proofs at the bare domain), and `for_each` keys must be unique.
 - **`email_provider` has no default, but `dmarc_policy` does.** A forgotten email provider silently becoming `none` would delete the MX records and stop the domain's mail, so it must be chosen. `dmarc_policy` defaults to `none`, which only reports and never affects delivery. Tightening it to `reject` is a deliberate step.
 - **State lives in a private Cloudflare R2 bucket with locking.** One shared copy survives a lost laptop, and the lock stops two runs overwriting each other. The bucket name is passed to `init` by `./tf` and the endpoint comes from an environment variable, both set in a git-ignored `.env`, since a backend block can't read variables.
-- **The module has unit tests that can't reach Cloudflare.** `terraform test` runs against a mock provider: 11 tests check what the module builds (record counts per mail provider, names, DMARC content, the redirect), and 10 check that every bad input is rejected, so a weakened validation fails a test.
+- **The module has unit tests that can't reach Cloudflare.** `terraform test` runs against a mock provider: 18 tests check what the module builds (record counts per mail provider, names, DMARC content, the redirect, HSTS, the cache and rate-limit rules), and 21 check that every bad input is rejected, so a weakened validation fails a test.
+- **Cache and rate-limit rules are optional lists, empty by default.** `count = length(...) > 0 ? 1 : 0` creates the ruleset only when a domain asks for one, so adding the feature changed nothing for domains already using the module. The module checks the values Cloudflare's API accepts but not the plan's own limits (the Free plan allows one rate-limit rule, 10-second periods and an edge cache of at least 2 hours), since it can't know a zone's plan.
 - **CI never touches state or the API token.** It runs `terraform fmt -check`, `validate`, `tflint` and the tests with `init -backend=false`. If CI could reach the state bucket, anyone who got code into a pull request could read or change real infrastructure.
 - **Versions are pinned.** Terraform `~> 1.17` and the Cloudflare provider `~> 5.29`, with the lock file committed, so a different version can't quietly change a plan. Provider v5 renamed many resources compared with v4.
 - **The API token is scoped to one zone** (DNS edit, zone settings edit, zone read, redirect edit) and lives in a git-ignored `.env`.
@@ -150,7 +152,7 @@ The two R2 keys are not AWS credentials. R2, Cloudflare's storage, speaks the sa
    | DNS & Zones | Zone Settings | Edit |
    | Rules & Configuration | Single Redirect | Read and Edit |
 
-   Leave everything else unticked. Cloudflare may rename or move these over time, so match by what they do: edit DNS records, read the zone, edit its settings and edit its redirect rule.
+   If the domain uses `cache_rules`, also add **Cache Rules: Edit**; if it uses `rate_limit_rules`, add **Zone WAF: Edit** (rate-limiting rules sit in the WAF). Leave everything else unticked. Cloudflare may rename or move these over time, so match by what they do: edit DNS records, read the zone, edit its settings, edit its redirect rule, and (if used) edit its cache and rate-limit rules.
 3. Under **Zone Resources**, choose your specific domain. Limiting the token to one zone means a leaked token can't touch your other domains.
 4. Create it and **copy the token now**, since Cloudflare shows it once. Paste it into `.env`.
 
@@ -240,11 +242,11 @@ The alternative is deleting the scanned record in the dashboard and letting Terr
 
 ### Pick up here
 
-The module, the example, remote state, unit tests, CI and the helper scripts (`new-domain`, `tf`, `records`, public and tested) are built and pushed; `v0.3.0` (HSTS) is the current tag. The README is a single newcomer guide (credentials, steps, importing existing records). Terraform is for my own domains; clients use the launch checklist (decided 2026-11-16, confirmed 2026-11-17). Settings are now two `.env` files (root, shared; per domain, the zone ID); the public repo and `dns-live` are both converted and `dns-live` has nothing pending (the duplicate Apple record removal is applied live and pushed). The project is linked from my portfolio site's "How this site was built" page (no project page, decided 2026-11-17). HSTS was added on 2026-11-18 and tagged `v0.3.0`. Both of my domains use it (plan showed only the HSTS setting added; applied). Nothing is pending.
+The module, the example, remote state, unit tests, CI and the helper scripts (`new-domain`, `tf`, `records`, public and tested) are built and pushed; `v0.3.0` (HSTS) is the current tag. The README is a single newcomer guide (credentials, steps, importing existing records). Terraform is for my own domains; clients use the launch checklist (decided 2026-11-16, confirmed 2026-11-17). Settings are now two `.env` files (root, shared; per domain, the zone ID); the public repo and `dns-live` are both converted and `dns-live` has nothing pending (the duplicate Apple record removal is applied live and pushed). The project is linked from my portfolio site's "How this site was built" page (no project page, decided 2026-11-17). HSTS was added on 2026-11-18 and tagged `v0.3.0`. Both of my domains use it (plan showed only the HSTS setting added; applied). Optional cache and rate-limit rules were added on 2026-12-08 for `v0.4.0`, for a client's ordering site, the first client domain to use the module (a trial, written from that client's private repo and not yet applied). Next: push the commit and the `v0.4.0` tag, so the client's config can fetch it.
 
 ### In progress
 
-Nothing.
+- [ ] Push the cache and rate-limit commit and the `v0.4.0` tag (`git push && git push origin v0.4.0`); my own domains stay on `v0.3.0` until there's a reason to bump them (the new inputs are off by default, so a bump would plan no changes)
 
 ### Not started
 
@@ -252,6 +254,7 @@ Nothing.
 
 ### Recently completed
 
+- [x] Optional `cache_rules` and `rate_limit_rules` inputs (`cloudflare_ruleset` in the `http_request_cache_settings` and `http_ratelimit` phases, created only when the list isn't empty); API values validated, 8 new tests (39 in all), the example and the token permissions updated; `LEARNING.md` Step 19 (2026-12-08)
 - [x] Removed a duplicate Apple verification record from my own domain with Terraform; fixed a `403` caused by a read-only CI token saved under `CLOUDFLARE_API_TOKEN` in the domain's `.env`; README warning and `LEARNING.md` Step 17 added (2026-11-17)
 - [x] Put the project on timrios.dev (2026-11-17): no work-list entry, since that list is for clients. The "How this site was built" page now has an open-source section and links to the site's code and to this module
 - [x] Public versions of the helper scripts (`new-domain`, `tf`, `records`): no personal values, a choice of module source, real domains kept out of this repo, `shellcheck` and `tests/scripts.sh` in CI, and the README section (2026-11-17)
