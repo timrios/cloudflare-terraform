@@ -242,17 +242,18 @@ The alternative is deleting the scanned record in the dashboard and letting Terr
 
 ### Pick up here
 
-The module, the example, remote state, unit tests, CI and the helper scripts (`new-domain`, `tf`, `records`, public and tested) are built and pushed; `v0.3.0` (HSTS) is the current tag. The README is a single newcomer guide (credentials, steps, importing existing records). Terraform is for my own domains; clients use the launch checklist (decided 2026-11-16, confirmed 2026-11-17). Settings are now two `.env` files (root, shared; per domain, the zone ID); the public repo and `dns-live` are both converted and `dns-live` has nothing pending (the duplicate Apple record removal is applied live and pushed). The project is linked from my portfolio site's "How this site was built" page (no project page, decided 2026-11-17). HSTS was added on 2026-11-18 and tagged `v0.3.0`. Both of my domains use it (plan showed only the HSTS setting added; applied). Optional cache and rate-limit rules were added on 2026-12-08 for `v0.4.0`, for a client's ordering site, the first client domain to use the module (a trial, written from that client's private repo and not yet applied). Next: push the commit and the `v0.4.0` tag, so the client's config can fetch it.
+The module, the example, remote state, unit tests, CI and the helper scripts (`new-domain`, `tf`, `records`, public and tested) are built and pushed; `v0.4.0` (optional cache and rate-limit rules) is the current tag. The README is a single newcomer guide (credentials, steps, importing existing records). Terraform is for my own domains; clients use the launch checklist (decided 2026-11-16, confirmed 2026-11-17). Settings are now two `.env` files (root, shared; per domain, the zone ID); the public repo and `dns-live` are both converted and `dns-live` has nothing pending (the duplicate Apple record removal is applied live and pushed). The project is linked from my portfolio site's "How this site was built" page (no project page, decided 2026-11-17). HSTS was added on 2026-11-18 and tagged `v0.3.0`. Both of my domains use it (plan showed only the HSTS setting added; applied). Optional cache and rate-limit rules were added on 2026-12-08 for `v0.4.0`, for a client's ordering site, the first client domain to use the module (a trial, written from that client's private repo and not yet applied); the commit and tag are pushed. My own domains stay on `v0.3.0` until there's a reason to bump them (the new inputs are off by default, so a bump would plan no changes). Next: the client's first `init` and `plan` against the real zone.
 
 ### In progress
 
-- [ ] Push the cache and rate-limit commit and the `v0.4.0` tag (`git push && git push origin v0.4.0`); my own domains stay on `v0.3.0` until there's a reason to bump them (the new inputs are off by default, so a bump would plan no changes)
 
 ### Not started
 
 
 
 ### Recently completed
+
+- [x] Pushed the cache and rate-limit commit and the `v0.4.0` tag (2026-12-08)
 
 - [x] Optional `cache_rules` and `rate_limit_rules` inputs (`cloudflare_ruleset` in the `http_request_cache_settings` and `http_ratelimit` phases, created only when the list isn't empty); API values validated, 8 new tests (39 in all), the example and the token permissions updated; `LEARNING.md` Step 19 (2026-12-08)
 - [x] Removed a duplicate Apple verification record from my own domain with Terraform; fixed a `403` caused by a read-only CI token saved under `CLOUDFLARE_API_TOKEN` in the domain's `.env`; README warning and `LEARNING.md` Step 17 added (2026-11-17)
